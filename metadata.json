@@ -1,0 +1,6 @@
+{
+  "name": "OptiMaint GMAO",
+  "description": "Application GMAO complète pour postes distants et terminaux mobiles techniciens avec suivi des équipements, interventions, stocks et planning.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
