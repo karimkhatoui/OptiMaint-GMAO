@@ -1,11 +1,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import jwt from 'jsonwebtoken';
 import {
   bootstrapWorkspace,
   db,
+  getTemplatesDir,
   getUploadsDir,
   hashPassword,
   isBootstrapped,
@@ -68,15 +70,32 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 }
 
 function formatInterventionRow(row: Record<string, unknown>) {
+  const parsedPv = safeJsonParse<Record<string, unknown>>(row.corrective_pv_json as string, {});
+  const correctivePv = parsedPv && Object.keys(parsedPv).length > 0 ? parsedPv : null;
+  const parsedPrevN1 = safeJsonParse<Record<string, unknown>>(row.preventive_n1_json as string, {});
+  const preventiveN1 =
+    parsedPrevN1 && Object.keys(parsedPrevN1).length > 0
+      ? {
+          ...parsedPrevN1,
+          technician_name: parsedPrevN1.technician_name || row.technician_name || '',
+        }
+      : null;
+  const parsedPrevN2 = safeJsonParse<Record<string, unknown>>(row.preventive_n2_json as string, {});
+  const preventiveN2 = parsedPrevN2 && Object.keys(parsedPrevN2).length > 0 ? parsedPrevN2 : null;
+
   return {
     id: row.id,
     reference: row.reference,
     equipment_id: row.equipment_id,
+    site_name: (row.site_name as string) || '',
     equipment_code: row.equipment_code,
     equipment_name: row.equipment_name,
     equipment_location: row.equipment_location,
     equipment_barcode: row.equipment_barcode,
     equipment_image: row.equipment_image,
+    equipment_serial: row.equipment_serial,
+    equipment_manufacturer: row.equipment_manufacturer,
+    equipment_model: row.equipment_model,
     technician_id: row.technician_id,
     technician_name: row.technician_name,
     title: row.title,
@@ -94,12 +113,16 @@ function formatInterventionRow(row: Record<string, unknown>) {
       row.parts_used_json as string,
       []
     ),
+    corrective_pv: correctivePv,
+    preventive_n1: preventiveN1,
+    preventive_n2: preventiveN2,
     created_at: row.created_at,
   };
 }
 
 async function startServer() {
   const app = express();
+  const httpServer = http.createServer(app);
   app.use(express.json({ limit: '6mb' }));
 
   // Security headers
@@ -110,7 +133,7 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'OptiMaint GMAO API' });
+    res.json({ ok: true, service: 'Maintenance OCP GANTOUR API' });
   });
 
   // --- Auth & Bootstrap ---
@@ -271,6 +294,153 @@ async function startServer() {
     res.status(201).json({ user: created });
   });
 
+  app.patch('/api/users/:id', requireAuth, requireManager, (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Identifiant utilisateur invalide' });
+      return;
+    }
+
+    const existing = db
+      .prepare('SELECT id, name, email, role, specialty FROM users WHERE id = ?')
+      .get(id) as
+      | { id: number; name: string; email: string; role: 'admin' | 'manager' | 'technician'; specialty: string }
+      | undefined;
+
+    if (!existing) {
+      res.status(404).json({ error: 'Compte utilisateur introuvable' });
+      return;
+    }
+
+    if (existing.role === 'admin' && req.user!.role !== 'admin') {
+      res.status(403).json({ error: 'Seul un administrateur peut modifier un compte administrateur' });
+      return;
+    }
+
+    const { name, email, role, specialty, password } = req.body ?? {};
+
+    let nextName = existing.name;
+    if (name !== undefined) {
+      if (typeof name !== 'string' || name.trim().length < 2) {
+        res.status(400).json({ error: 'Le nom complet doit contenir au moins 2 caractères' });
+        return;
+      }
+      nextName = name.trim();
+    }
+
+    let nextEmail = existing.email;
+    if (email !== undefined) {
+      if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        res.status(400).json({ error: 'Adresse e-mail invalide' });
+        return;
+      }
+      nextEmail = email.trim().toLowerCase();
+      const duplicate = db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(nextEmail, id);
+      if (duplicate) {
+        res.status(409).json({ error: 'Un autre compte utilise déjà cet e-mail' });
+        return;
+      }
+    }
+
+    let nextRole = existing.role;
+    if (role !== undefined) {
+      if (role !== 'admin' && role !== 'manager' && role !== 'technician') {
+        res.status(400).json({ error: 'Rôle invalide' });
+        return;
+      }
+      if (role === 'admin' && req.user!.role !== 'admin') {
+        res.status(403).json({ error: 'Seul un administrateur peut attribuer le rôle administrateur' });
+        return;
+      }
+      if (existing.role === 'admin' && role !== 'admin') {
+        const adminCount = db
+          .prepare("SELECT COUNT(*) as c FROM users WHERE role = 'admin'")
+          .get() as { c: number };
+        if (adminCount.c <= 1) {
+          res.status(400).json({ error: 'Impossible de rétrograder le dernier administrateur' });
+          return;
+        }
+      }
+      nextRole = role;
+    }
+
+    let nextSpecialty = existing.specialty;
+    if (specialty !== undefined) {
+      if (typeof specialty !== 'string') {
+        res.status(400).json({ error: 'Spécialité invalide' });
+        return;
+      }
+      nextSpecialty = specialty.trim() || 'Maintenance générale';
+    }
+
+    if (password !== undefined && password !== '') {
+      if (typeof password !== 'string' || password.length < 8) {
+        res.status(400).json({ error: 'Le nouveau mot de passe doit contenir au moins 8 caractères' });
+        return;
+      }
+      db.prepare('UPDATE users SET name = ?, email = ?, role = ?, specialty = ?, password_hash = ? WHERE id = ?').run(
+        nextName,
+        nextEmail,
+        nextRole,
+        nextSpecialty,
+        hashPassword(password),
+        id
+      );
+    } else {
+      db.prepare('UPDATE users SET name = ?, email = ?, role = ?, specialty = ? WHERE id = ?').run(
+        nextName,
+        nextEmail,
+        nextRole,
+        nextSpecialty,
+        id
+      );
+    }
+
+    const updated = db
+      .prepare('SELECT id, name, email, role, specialty, avatar_url, created_at FROM users WHERE id = ?')
+      .get(id);
+    res.json({ user: updated });
+  });
+
+  app.delete('/api/users/:id', requireAuth, requireManager, (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Identifiant utilisateur invalide' });
+      return;
+    }
+
+    if (id === req.user!.sub) {
+      res.status(400).json({ error: 'Vous ne pouvez pas supprimer votre propre compte connecté' });
+      return;
+    }
+
+    const existing = db.prepare('SELECT id, role FROM users WHERE id = ?').get(id) as
+      | { id: number; role: 'admin' | 'manager' | 'technician' }
+      | undefined;
+
+    if (!existing) {
+      res.status(404).json({ error: 'Compte utilisateur introuvable' });
+      return;
+    }
+
+    if (existing.role === 'admin') {
+      if (req.user!.role !== 'admin') {
+        res.status(403).json({ error: 'Seul un administrateur peut supprimer un compte administrateur' });
+        return;
+      }
+      const adminCount = db
+        .prepare("SELECT COUNT(*) as c FROM users WHERE role = 'admin'")
+        .get() as { c: number };
+      if (adminCount.c <= 1) {
+        res.status(400).json({ error: 'Impossible de supprimer le dernier administrateur' });
+        return;
+      }
+    }
+
+    db.prepare('DELETE FROM users WHERE id = ?').run(id);
+    res.json({ ok: true });
+  });
+
   // --- Equipments ---
   app.get('/api/equipments', requireAuth, (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
@@ -308,7 +478,9 @@ async function startServer() {
     const interventions = db
       .prepare(
         `SELECT i.*, e.code as equipment_code, e.name as equipment_name, e.location as equipment_location,
-                e.barcode as equipment_barcode, e.image_url as equipment_image, u.name as technician_name
+                e.barcode as equipment_barcode, e.image_url as equipment_image,
+                e.serial_number as equipment_serial, e.manufacturer as equipment_manufacturer, e.model as equipment_model,
+                u.name as technician_name
          FROM interventions i
          JOIN equipments e ON e.id = i.equipment_id
          LEFT JOIN users u ON u.id = i.technician_id
@@ -460,7 +632,9 @@ async function startServer() {
 
     let sql = `
       SELECT i.*, e.code as equipment_code, e.name as equipment_name, e.location as equipment_location,
-             e.barcode as equipment_barcode, e.image_url as equipment_image, u.name as technician_name
+             e.barcode as equipment_barcode, e.image_url as equipment_image,
+             e.serial_number as equipment_serial, e.manufacturer as equipment_manufacturer, e.model as equipment_model,
+             u.name as technician_name
       FROM interventions i
       JOIN equipments e ON e.id = i.equipment_id
       LEFT JOIN users u ON u.id = i.technician_id
@@ -487,7 +661,22 @@ async function startServer() {
   });
 
   app.post('/api/interventions', requireAuth, (req, res) => {
-    const { equipment_id, technician_id, title, description, type, priority, scheduled_date } = req.body ?? {};
+    const {
+      equipment_id,
+      technician_id,
+      site_name,
+      title,
+      description,
+      type,
+      priority,
+      status,
+      scheduled_date,
+      started_at,
+      completed_at,
+      corrective_pv,
+      preventive_n1,
+      preventive_n2,
+    } = req.body ?? {};
     const eqId = Number(equipment_id);
     if (!Number.isInteger(eqId) || typeof title !== 'string' || !title.trim()) {
       res.status(400).json({ error: 'Équipement et titre de l’intervention requis' });
@@ -502,27 +691,165 @@ async function startServer() {
 
     const validType = ['corrective', 'preventive', 'inspection'].includes(type) ? type : 'corrective';
     const validPriority = ['urgent', 'high', 'normal', 'low'].includes(priority) ? priority : 'normal';
+    const validStatus = ['planned', 'in_progress', 'completed', 'cancelled'].includes(status) ? status : 'planned';
     const techId = technician_id ? Number(technician_id) : null;
     const sched = typeof scheduled_date === 'string' && scheduled_date.trim() ? scheduled_date.trim() : new Date().toISOString().slice(0, 10);
 
-    const countRow = db.prepare('SELECT COUNT(*) as c FROM interventions').get() as { c: number };
-    const reference = `INT-2026-${String(countRow.c + 35).padStart(3, '0')}`;
+    const maxRow = db.prepare('SELECT COALESCE(MAX(id), 0) as m FROM interventions').get() as { m: number };
+    const reference = `INT-2026-${String(maxRow.m + 45).padStart(3, '0')}`;
+
+    let preventiveN1Json = '{}';
+    if (preventive_n1 && typeof preventive_n1 === 'object' && !Array.isArray(preventive_n1)) {
+      const assignedTech = techId
+        ? (db.prepare('SELECT name FROM users WHERE id = ?').get(techId) as { name: string } | undefined)?.name || ''
+        : '';
+      const rawPv = preventive_n1 as Record<string, unknown>;
+      const pvObj = {
+        ...rawPv,
+        ticket_number:
+          typeof rawPv.ticket_number === 'string' && rawPv.ticket_number.trim()
+            ? rawPv.ticket_number.trim()
+            : reference,
+        technician_name:
+          typeof rawPv.technician_name === 'string' && rawPv.technician_name.trim()
+            ? rawPv.technician_name.trim()
+            : assignedTech,
+      };
+      preventiveN1Json = JSON.stringify(pvObj);
+    }
+
+    let correctivePvJson = '{}';
+    if (corrective_pv && typeof corrective_pv === 'object' && !Array.isArray(corrective_pv)) {
+      const rawCorrective = corrective_pv as Record<string, unknown>;
+      const rawDocs =
+        rawCorrective.documents && typeof rawCorrective.documents === 'object' && !Array.isArray(rawCorrective.documents)
+          ? (rawCorrective.documents as Record<string, unknown>)
+          : null;
+      const pvToStore: Record<string, unknown> = { ...rawCorrective };
+      if (
+        typeof rawCorrective.intervention_category === 'string' &&
+        ['videosurveillance', 'access_control', 'other'].includes(rawCorrective.intervention_category)
+      ) {
+        pvToStore.intervention_category = rawCorrective.intervention_category;
+      }
+      if (typeof rawCorrective.intervention_category_other === 'string') {
+        pvToStore.intervention_category_other = rawCorrective.intervention_category_other.trim();
+      }
+      if (rawDocs) {
+        pvToStore.documents = {
+          autorisation_travail: Boolean(rawDocs.autorisation_travail),
+          fi: Boolean(rawDocs.fi),
+          pth: Boolean(rawDocs.pth),
+          fpr: Boolean(rawDocs.fpr),
+          analyse_risques_hauteur: Boolean(rawDocs.analyse_risques_hauteur),
+          fiche_recul_hauteur: Boolean(rawDocs.fiche_recul_hauteur),
+        };
+      }
+      correctivePvJson = JSON.stringify(pvToStore);
+    }
+
+    let preventiveN2Json = '{}';
+    let hasPreventiveN2Group = false;
+    if (preventive_n2 && typeof preventive_n2 === 'object' && !Array.isArray(preventive_n2)) {
+      const rawN2 = preventive_n2 as Record<string, unknown>;
+      const n2ToStore: Record<string, unknown> = { ...rawN2 };
+      if (
+        typeof rawN2.equipment_group === 'string' &&
+        ['videosurveillance', 'access_control'].includes(rawN2.equipment_group)
+      ) {
+        n2ToStore.equipment_group = rawN2.equipment_group;
+        hasPreventiveN2Group = true;
+      }
+      if (typeof rawN2.nature_header === 'string') {
+        n2ToStore.nature_header = rawN2.nature_header.trim();
+      }
+      if (Array.isArray(rawN2.nature_items)) {
+        n2ToStore.nature_items = rawN2.nature_items.map((item) => String(item).trim()).filter(Boolean);
+      }
+      preventiveN2Json = JSON.stringify(n2ToStore);
+    }
+
+    const cleanSiteName = typeof site_name === 'string' ? site_name.trim() : '';
+
+    const normalizeInterventionDate = (raw: unknown): string | null => {
+      if (typeof raw !== 'string') return null;
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        return trimmed;
+      }
+      if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(trimmed)) {
+        const normalized = trimmed.replace('T', ' ');
+        return normalized.length === 16 ? `${normalized}:00` : normalized;
+      }
+      return null;
+    };
+
+    const cleanStartedAt = normalizeInterventionDate(started_at);
+    const cleanCompletedAt = normalizeInterventionDate(completed_at);
+    if (cleanStartedAt && cleanCompletedAt) {
+      const sameOrAfter =
+        cleanStartedAt.length > 10 && cleanCompletedAt.length > 10
+          ? cleanCompletedAt >= cleanStartedAt
+          : cleanCompletedAt.slice(0, 10) >= cleanStartedAt.slice(0, 10);
+      if (!sameOrAfter) {
+        res.status(400).json({ error: 'La date/heure de fin doit être postérieure ou égale à celle de début' });
+        return;
+      }
+    }
+
+    let finalStartedAt = cleanStartedAt;
+    let finalCompletedAt = cleanCompletedAt;
+    if (validStatus === 'in_progress' && !finalStartedAt) {
+      finalStartedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    }
+    if (validStatus === 'completed' && !finalCompletedAt) {
+      finalCompletedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    }
 
     const info = db
       .prepare(
-        `INSERT INTO interventions (reference, equipment_id, technician_id, title, description, type, priority, status, scheduled_date)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'planned', ?)`
+        `INSERT INTO interventions (reference, equipment_id, technician_id, site_name, title, description, type, priority, status, scheduled_date, started_at, completed_at, corrective_pv_json, preventive_n1_json, preventive_n2_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(reference, eqId, techId, title.trim(), typeof description === 'string' ? description.trim() : '', validType, validPriority, sched);
+      .run(
+        reference,
+        eqId,
+        techId,
+        cleanSiteName,
+        title.trim(),
+        typeof description === 'string' ? description.trim() : '',
+        validType,
+        validPriority,
+        validStatus,
+        sched,
+        finalStartedAt,
+        finalCompletedAt,
+        correctivePvJson,
+        preventiveN1Json,
+        preventiveN2Json
+      );
 
-    if (validPriority === 'urgent' && validType === 'corrective') {
-      db.prepare("UPDATE equipments SET status = 'breakdown' WHERE id = ?").run(eqId);
+    if (!hasPreventiveN2Group) {
+      if (validStatus === 'completed') {
+        const eqDate = (finalCompletedAt || new Date().toISOString()).slice(0, 10);
+        db.prepare("UPDATE equipments SET status = 'operational', last_maintenance_at = ? WHERE id = ?").run(
+          eqDate,
+          eqId
+        );
+      } else if (validPriority === 'urgent' && validType === 'corrective') {
+        db.prepare("UPDATE equipments SET status = 'breakdown' WHERE id = ?").run(eqId);
+      } else if (validStatus === 'in_progress') {
+        db.prepare("UPDATE equipments SET status = 'maintenance' WHERE id = ? AND status = 'operational'").run(eqId);
+      }
     }
 
     const created = db
       .prepare(
         `SELECT i.*, e.code as equipment_code, e.name as equipment_name, e.location as equipment_location,
-                e.barcode as equipment_barcode, e.image_url as equipment_image, u.name as technician_name
+                e.barcode as equipment_barcode, e.image_url as equipment_image,
+                e.serial_number as equipment_serial, e.manufacturer as equipment_manufacturer, e.model as equipment_model,
+                u.name as technician_name
          FROM interventions i
          JOIN equipments e ON e.id = i.equipment_id
          LEFT JOIN users u ON u.id = i.technician_id
@@ -541,7 +868,17 @@ async function startServer() {
       return;
     }
 
-    const { status, technician_id, report_notes, duration_minutes, proof_photos, add_part } = req.body ?? {};
+    const {
+      status,
+      technician_id,
+      report_notes,
+      duration_minutes,
+      proof_photos,
+      add_part,
+      corrective_pv,
+      preventive_n1,
+      preventive_n2,
+    } = req.body ?? {};
 
     const tx = db.transaction(() => {
       let nextStatus = existing.status as string;
@@ -586,6 +923,32 @@ async function startServer() {
         );
       }
 
+      let nextCorrectivePvJson = (existing.corrective_pv_json as string) || '{}';
+      if (corrective_pv && typeof corrective_pv === 'object' && !Array.isArray(corrective_pv)) {
+        nextCorrectivePvJson = JSON.stringify(corrective_pv);
+      }
+
+      let nextPreventiveN1Json = (existing.preventive_n1_json as string) || '{}';
+      if (preventive_n1 && typeof preventive_n1 === 'object' && !Array.isArray(preventive_n1)) {
+        nextPreventiveN1Json = JSON.stringify(preventive_n1);
+      } else if (technician_id !== undefined) {
+        const parsedExistingPrevN1 = safeJsonParse<Record<string, unknown>>(nextPreventiveN1Json, {});
+        if (parsedExistingPrevN1 && Object.keys(parsedExistingPrevN1).length > 0) {
+          const nextTechName = nextTechId
+            ? (db.prepare('SELECT name FROM users WHERE id = ?').get(nextTechId) as { name: string } | undefined)?.name || ''
+            : '';
+          nextPreventiveN1Json = JSON.stringify({
+            ...parsedExistingPrevN1,
+            technician_name: nextTechName,
+          });
+        }
+      }
+
+      let nextPreventiveN2Json = (existing.preventive_n2_json as string) || '{}';
+      if (preventive_n2 && typeof preventive_n2 === 'object' && !Array.isArray(preventive_n2)) {
+        nextPreventiveN2Json = JSON.stringify(preventive_n2);
+      }
+
       const partsUsed = safeJsonParse<Array<{ part_id: number; part_name: string; sku: string; quantity: number }>>(
         existing.parts_used_json as string,
         []
@@ -624,7 +987,8 @@ async function startServer() {
       db.prepare(
         `UPDATE interventions
          SET status = ?, technician_id = ?, started_at = ?, completed_at = ?,
-             duration_minutes = ?, report_notes = ?, proof_photos_json = ?, parts_used_json = ?
+             duration_minutes = ?, report_notes = ?, proof_photos_json = ?, parts_used_json = ?,
+             corrective_pv_json = ?, preventive_n1_json = ?, preventive_n2_json = ?
          WHERE id = ?`
       ).run(
         nextStatus,
@@ -635,6 +999,9 @@ async function startServer() {
         nextNotes,
         JSON.stringify(photos),
         JSON.stringify(partsUsed),
+        nextCorrectivePvJson,
+        nextPreventiveN1Json,
+        nextPreventiveN2Json,
         id
       );
     });
@@ -657,7 +1024,9 @@ async function startServer() {
     const updated = db
       .prepare(
         `SELECT i.*, e.code as equipment_code, e.name as equipment_name, e.location as equipment_location,
-                e.barcode as equipment_barcode, e.image_url as equipment_image, u.name as technician_name
+                e.barcode as equipment_barcode, e.image_url as equipment_image,
+                e.serial_number as equipment_serial, e.manufacturer as equipment_manufacturer, e.model as equipment_model,
+                u.name as technician_name
          FROM interventions i
          JOIN equipments e ON e.id = i.equipment_id
          LEFT JOIN users u ON u.id = i.technician_id
@@ -794,6 +1163,220 @@ async function startServer() {
 
     const created = db.prepare('SELECT * FROM maintenance_plans WHERE id = ?').get(info.lastInsertRowid);
     res.status(201).json({ plan: created });
+  });
+
+  app.post('/api/planning/import', requireAuth, requireManager, (req, res) => {
+    const { rows } = req.body ?? {};
+    if (!Array.isArray(rows) || rows.length === 0) {
+      res.status(400).json({ error: 'Aucune ligne de planning à importer' });
+      return;
+    }
+
+    if (rows.length > 500) {
+      res.status(400).json({ error: 'Maximum 500 lignes par import Excel' });
+      return;
+    }
+
+    const normalizeName = (val: string) =>
+      val
+        .trim()
+        .toLowerCase()
+        .replace(/[’‘]/g, "'")
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
+
+    const eqByCode = new Map<string, { id: number; name: string }>();
+    const eqByName = new Map<string, { id: number; name: string }>();
+    const allEqs = db.prepare('SELECT id, code, name FROM equipments').all() as Array<{
+      id: number;
+      code: string;
+      name: string;
+    }>;
+    for (const eq of allEqs) {
+      eqByCode.set(eq.code.trim().toUpperCase(), { id: eq.id, name: eq.name });
+      eqByName.set(normalizeName(eq.name), { id: eq.id, name: eq.name });
+    }
+
+    const techByIdentity = new Map<string, number>();
+    const allUsers = db.prepare('SELECT id, name, email FROM users').all() as Array<{
+      id: number;
+      name: string;
+      email: string;
+    }>;
+    for (const u of allUsers) {
+      techByIdentity.set(u.name.trim().toLowerCase(), u.id);
+      techByIdentity.set(u.email.trim().toLowerCase(), u.id);
+    }
+
+    const insertStmt = db.prepare(
+      `INSERT INTO maintenance_plans (equipment_id, assigned_technician_id, title, frequency_days, next_due_date, checklist_json)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    );
+
+    const skipped: Array<{ row: number; reason: string }> = [];
+    let importedCount = 0;
+
+    const tx = db.transaction(() => {
+      rows.forEach((rawRow: unknown, idx: number) => {
+        if (!rawRow || typeof rawRow !== 'object') {
+          skipped.push({ row: idx + 1, reason: 'Ligne invalide' });
+          return;
+        }
+        const r = rawRow as Record<string, unknown>;
+        const eqCode = typeof r.equipment_code === 'string' ? r.equipment_code.trim().toUpperCase() : '';
+        const eqNameRaw = typeof r.equipment_name === 'string' ? r.equipment_name.trim() : '';
+
+        const matchedEq =
+          (eqCode ? eqByCode.get(eqCode) || eqByName.get(normalizeName(eqCode)) : undefined) ??
+          (eqNameRaw ? eqByName.get(normalizeName(eqNameRaw)) || eqByCode.get(eqNameRaw.toUpperCase()) : undefined);
+
+        if (!matchedEq) {
+          skipped.push({
+            row: idx + 1,
+            reason: `Équipement introuvable (${eqNameRaw || eqCode || 'vide'})`,
+          });
+          return;
+        }
+
+        const rawTitle = typeof r.title === 'string' ? r.title.trim() : '';
+        const title = rawTitle || `Maintenance préventive · ${matchedEq.name}`;
+
+        const freqRaw = Number(r.frequency_days);
+        const freq = Number.isFinite(freqRaw) && freqRaw >= 1 ? Math.round(freqRaw) : 30;
+        const dueRaw = typeof r.next_due_date === 'string' ? r.next_due_date.trim() : '';
+        const due = /^\d{4}-\d{2}-\d{2}$/.test(dueRaw) ? dueRaw : new Date().toISOString().slice(0, 10);
+
+        const techKey = typeof r.technician_name === 'string' ? r.technician_name.trim().toLowerCase() : '';
+        const techId = techKey ? (techByIdentity.get(techKey) ?? null) : null;
+
+        const checklist = Array.isArray(r.checklist)
+          ? r.checklist.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+          : [];
+
+        insertStmt.run(matchedEq.id, techId, title, freq, due, JSON.stringify(checklist));
+        importedCount += 1;
+      });
+    });
+
+    tx();
+    res.status(201).json({ importedCount, skipped });
+  });
+
+  // --- Planning Excel Templates ---
+  function readTemplateIndex() {
+    const indexPath = path.join(getTemplatesDir(), 'index.json');
+    if (!fs.existsSync(indexPath)) return [];
+    try {
+      const parsed = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeTemplateIndex(items: unknown[]) {
+    const indexPath = path.join(getTemplatesDir(), 'index.json');
+    fs.writeFileSync(indexPath, JSON.stringify(items, null, 2), 'utf8');
+  }
+
+  app.get('/api/planning/templates', requireAuth, (_req, res) => {
+    res.json({ templates: readTemplateIndex() });
+  });
+
+  app.post('/api/planning/templates', requireAuth, requireManager, (req, res) => {
+    const { name, level, filename, base64Data, rowCount, columns } = req.body ?? {};
+    if (typeof name !== 'string' || !name.trim() || typeof base64Data !== 'string' || !base64Data.trim()) {
+      res.status(400).json({ error: 'Nom du modèle et fichier Excel (.xlsx) requis' });
+      return;
+    }
+
+    const cleanB64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+    const buffer = Buffer.from(cleanB64, 'base64');
+    if (buffer.length < 30 || buffer.length > 5 * 1024 * 1024) {
+      res.status(400).json({ error: 'Taille du fichier Excel invalide (5 Mo max)' });
+      return;
+    }
+
+    // Verify ZIP/XLSX magic header (PK\x03\x04)
+    if (buffer[0] !== 0x50 || buffer[1] !== 0x4b || buffer[2] !== 0x03 || buffer[3] !== 0x04) {
+      res.status(400).json({ error: 'Format invalide : veuillez fournir un fichier .xlsx valide' });
+      return;
+    }
+
+    const id = crypto.randomUUID();
+    const templatesDir = getTemplatesDir();
+    const targetPath = path.resolve(templatesDir, `${id}.xlsx`);
+    if (!targetPath.startsWith(templatesDir + path.sep)) {
+      res.status(400).json({ error: 'Chemin de fichier invalide' });
+      return;
+    }
+
+    fs.writeFileSync(targetPath, buffer);
+
+    const safeFilename =
+      typeof filename === 'string' && filename.trim()
+        ? path.basename(filename.trim()).replace(/[^a-zA-Z0-9._-]/g, '_')
+        : `${id}.xlsx`;
+
+    const template = {
+      id,
+      name: name.trim(),
+      level: typeof level === 'string' && level.trim() ? level.trim() : '2ème niveau',
+      filename: safeFilename.endsWith('.xlsx') ? safeFilename : `${safeFilename}.xlsx`,
+      row_count: typeof rowCount === 'number' && rowCount >= 0 ? Math.round(rowCount) : 0,
+      columns: Array.isArray(columns)
+        ? columns.filter((c): c is string => typeof c === 'string' && c.trim().length > 0).slice(0, 30)
+        : [],
+      created_at: new Date().toISOString(),
+    };
+
+    const existing = readTemplateIndex();
+    existing.unshift(template);
+    writeTemplateIndex(existing);
+
+    res.status(201).json({ template });
+  });
+
+  app.get('/api/planning/templates/:id/download', requireAuth, (req, res) => {
+    const id = String(req.params.id || '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      res.status(400).json({ error: 'Identifiant de modèle invalide' });
+      return;
+    }
+
+    const templatesDir = getTemplatesDir();
+    const targetPath = path.resolve(templatesDir, `${id}.xlsx`);
+    if (!targetPath.startsWith(templatesDir + path.sep) || !fs.existsSync(targetPath)) {
+      res.status(404).json({ error: 'Modèle introuvable' });
+      return;
+    }
+
+    const list = readTemplateIndex() as Array<{ id: string; filename?: string }>;
+    const meta = list.find((t) => t.id === id);
+    const downloadName = meta?.filename || 'modele_planning.xlsx';
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+    res.sendFile(targetPath);
+  });
+
+  app.delete('/api/planning/templates/:id', requireAuth, requireManager, (req, res) => {
+    const id = String(req.params.id || '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      res.status(400).json({ error: 'Identifiant de modèle invalide' });
+      return;
+    }
+
+    const templatesDir = getTemplatesDir();
+    const targetPath = path.resolve(templatesDir, `${id}.xlsx`);
+    if (targetPath.startsWith(templatesDir + path.sep) && fs.existsSync(targetPath)) {
+      fs.unlinkSync(targetPath);
+    }
+
+    const list = readTemplateIndex() as Array<{ id: string }>;
+    writeTemplateIndex(list.filter((t) => t.id !== id));
+    res.json({ ok: true });
   });
 
   app.post('/api/planning/:id/trigger', requireAuth, requireManager, (req, res) => {
@@ -982,7 +1565,11 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: { server: httpServer },
+        hmr: process.env.DISABLE_HMR === 'true' ? false : undefined,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -994,8 +1581,8 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`OptiMaint GMAO server listening on http://localhost:${PORT}`);
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`Maintenance OCP GANTOUR server listening on http://localhost:${PORT}`);
   });
 }
 

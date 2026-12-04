@@ -3,10 +3,10 @@ import {
   BarChart3,
   CalendarClock,
   ClipboardList,
-  Download,
   LayoutDashboard,
   LogOut,
   Package,
+  Pencil,
   Plus,
   QrCode,
   Search,
@@ -24,7 +24,6 @@ import {
   INTERVENTION_TYPE_LABELS,
   PRIORITY_META,
   ROLE_LABELS,
-  formatCurrency,
   formatDateFr,
   formatMinutes,
 } from '../lib/format.ts';
@@ -39,13 +38,17 @@ import type {
 } from '../types/gmao.ts';
 import {
   BarcodeLabelModal,
+  EditUserModal,
   InterventionDetailModal,
   NewEquipmentModal,
   NewInterventionModal,
+  NewLevel1InterventionModal,
   NewPlanModal,
   NewStockModal,
 } from './DesktopModals.tsx';
 import { EquipmentThumb } from './EquipmentThumb.tsx';
+import { PlanningPanel } from './PlanningPanel.tsx';
+import { ReportsPanel, type ReportTab } from './ReportsPanel.tsx';
 
 type SectionId =
   | 'dashboard'
@@ -75,6 +78,7 @@ interface DesktopWorkspaceProps {
   plans: MaintenancePlan[];
   stats: GmaoStats | null;
   onRefresh: () => Promise<void>;
+  onCurrentUserUpdated?: (updated: User) => void;
   onSwitchToMobile: () => void;
   onLogout: () => void;
 }
@@ -88,6 +92,7 @@ export function DesktopWorkspace({
   plans,
   stats,
   onRefresh,
+  onCurrentUserUpdated,
   onSwitchToMobile,
   onLogout,
 }: DesktopWorkspaceProps) {
@@ -101,11 +106,15 @@ export function DesktopWorkspace({
 
   // Modals
   const [showNewInt, setShowNewInt] = useState(false);
+  const [showNewLevel1, setShowNewLevel1] = useState(false);
   const [showNewEq, setShowNewEq] = useState(false);
   const [showNewStock, setShowNewStock] = useState(false);
   const [showNewPlan, setShowNewPlan] = useState(false);
   const [selectedInt, setSelectedInt] = useState<Intervention | null>(null);
   const [barcodeEq, setBarcodeEq] = useState<Equipment | null>(null);
+  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [requestedReportTab, setRequestedReportTab] = useState<ReportTab | null>(null);
+  const [requestedReportIntId, setRequestedReportIntId] = useState<number | null>(null);
 
   // Team creation form
   const [newUserName, setNewUserName] = useState('');
@@ -116,7 +125,6 @@ export function DesktopWorkspace({
   const [teamMsg, setTeamMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const isManager = user.role === 'admin' || user.role === 'manager';
-  const technicians = users.filter((u) => u.role === 'technician');
 
   const filteredEquipments = equipments.filter((eq) => {
     const matchesStatus = eqStatusFilter === 'all' || eq.status === eqStatusFilter;
@@ -195,29 +203,6 @@ export function DesktopWorkspace({
     }
   }
 
-  function handleExportCsv() {
-    const headers = ['Reference', 'Equipement', 'Titre', 'Type', 'Priorite', 'Statut', 'Date', 'Duree_min', 'Technicien'];
-    const rows = interventions.map((i) => [
-      i.reference,
-      `${i.equipment_code ?? ''} ${i.equipment_name ?? ''}`.trim(),
-      i.title.replace(/"/g, '""'),
-      INTERVENTION_TYPE_LABELS[i.type],
-      PRIORITY_META[i.priority].label,
-      INTERVENTION_STATUS_META[i.status].label,
-      i.scheduled_date,
-      String(i.duration_minutes),
-      i.technician_name || 'Non assigne',
-    ]);
-    const csv = [headers.join(';'), ...rows.map((r) => r.map((c) => `"${c}"`).join(';'))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `optimaint_interventions_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
   const navItems: Array<{ id: SectionId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
     { id: 'equipments', label: 'Équipements', icon: Wrench },
@@ -231,14 +216,16 @@ export function DesktopWorkspace({
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
       {/* 256px Fixed Desktop Sidebar */}
-      <aside className="hidden md:flex w-64 shrink-0 bg-white border-r border-slate-200 flex-col justify-between sticky top-0 h-screen">
+      <aside className="hidden md:flex print:hidden w-64 shrink-0 bg-white border-r border-slate-200 flex-col justify-between sticky top-0 h-screen">
         <div>
-          <div className="h-14 px-5 border-b border-slate-200 flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-700 flex items-center justify-center shrink-0">
-              <Wrench className="w-4 h-4 text-white" strokeWidth={1.75} />
-            </div>
-            <span className="font-display text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
-              OptiMaint GMAO
+          <div className="h-14 px-4 border-b border-slate-200 flex items-center gap-2.5">
+            <img
+              src="/assets/logo_ocp_gantour.svg"
+              alt="Logo OCP"
+              className="w-9 h-9 object-contain shrink-0"
+            />
+            <span className="font-display text-[13px] font-bold tracking-tight text-slate-900 leading-tight">
+              Maintenance OCP GANTOUR
             </span>
           </div>
 
@@ -296,14 +283,14 @@ export function DesktopWorkspace({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar Contract: Breadcrumb on left, 1 primary CTA on right */}
-        <header className="h-14 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-8 sticky top-0 z-20">
+        <header className="h-14 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-8 sticky top-0 z-20 print:hidden">
           <div className="flex items-center gap-2 text-sm min-w-0">
-            <span className="text-slate-400 whitespace-nowrap">OptiMaint</span>
+            <span className="text-slate-400 whitespace-nowrap">Maintenance OCP GANTOUR</span>
             <span className="text-slate-300">/</span>
             <span className="font-medium text-slate-900 truncate">{SECTION_LABELS[section]}</span>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onSwitchToMobile}
@@ -326,8 +313,8 @@ export function DesktopWorkspace({
           {/* 1. DASHBOARD */}
           {section === 'dashboard' && stats && (
             <>
-              {/* 4 KPI Strip */}
-              <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              {/* 3 KPI Strip */}
+              <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <div className="text-xs font-medium text-slate-500">Disponibilité du parc</div>
                   <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
@@ -355,16 +342,6 @@ export function DesktopWorkspace({
                   </div>
                   <div className="mt-1 text-xs text-slate-500 tabular-nums">
                     Part préventif : {stats.kpis.preventiveShare}%
-                  </div>
-                </div>
-
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <div className="text-xs font-medium text-slate-500">Alertes stock critique</div>
-                  <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-                    {stats.kpis.lowStockCount}
-                  </div>
-                  <div className="mt-1 text-xs text-slate-500 tabular-nums">
-                    Valorisation : {formatCurrency(stats.kpis.totalStockValue)}
                   </div>
                 </div>
               </section>
@@ -719,14 +696,24 @@ export function DesktopWorkspace({
                   ))}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowNewInt(true)}
-                  className="px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Créer une intervention
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowNewLevel1(true)}
+                    className="px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Créer une Intervention 1er niveau
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewInt(true)}
+                    className="px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Créer une Intervention 2ème niveau
+                  </button>
+                </div>
               </div>
 
               <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -752,8 +739,21 @@ export function DesktopWorkspace({
                           <tr key={item.id} className="hover:bg-slate-50">
                             <td className="py-2.5 px-4 font-mono text-slate-700 whitespace-nowrap">{item.reference}</td>
                             <td className="py-2.5 px-4">
-                              <div className="font-mono text-slate-700">{item.equipment_code}</div>
-                              <div className="text-slate-500 truncate max-w-[180px]">{item.equipment_name}</div>
+                              {item.type === 'preventive' && item.preventive_n2?.equipment_group ? (
+                                <>
+                                  <div className="font-medium text-slate-800">
+                                    {item.preventive_n2.equipment_group === 'access_control'
+                                      ? 'Contrôle d’accès'
+                                      : 'Vidéosurveillance'}
+                                  </div>
+                                  <div className="text-slate-500 truncate max-w-[180px]">Groupe d’équipements</div>
+                                </>
+                              ) : (
+                                <>
+                                  <div className="font-mono text-slate-700">{item.equipment_code}</div>
+                                  <div className="text-slate-500 truncate max-w-[180px]">{item.equipment_name}</div>
+                                </>
+                              )}
                             </td>
                             <td className="py-2.5 px-4 font-medium text-slate-900 max-w-[240px] truncate">
                               {item.title}
@@ -767,9 +767,9 @@ export function DesktopWorkspace({
                                 className="h-8 px-2 text-xs bg-white border border-slate-300 rounded-md"
                               >
                                 <option value="">Non assigné</option>
-                                {technicians.map((t) => (
-                                  <option key={t.id} value={t.id}>
-                                    {t.name}
+                                {users.map((u) => (
+                                  <option key={u.id} value={u.id}>
+                                    {u.name} · {ROLE_LABELS[u.role]}
                                   </option>
                                 ))}
                               </select>
@@ -852,7 +852,6 @@ export function DesktopWorkspace({
                         <th className="py-3 px-4">Fournisseur</th>
                         <th className="py-3 px-4 text-right">Stock</th>
                         <th className="py-3 px-4 text-right">Seuil</th>
-                        <th className="py-3 px-4 text-right">Coût unit.</th>
                         <th className="py-3 px-4 text-right">Ajustement</th>
                       </tr>
                     </thead>
@@ -874,9 +873,6 @@ export function DesktopWorkspace({
                             </td>
                             <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-500">
                               {part.min_threshold}
-                            </td>
-                            <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-700">
-                              {formatCurrency(part.unit_cost)}
                             </td>
                             <td className="py-2.5 px-4 text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-1">
@@ -915,164 +911,32 @@ export function DesktopWorkspace({
 
           {/* 5. PLANNING */}
           {section === 'planning' && (
-            <section className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="font-display text-base font-semibold text-slate-900">
-                    Gammes de maintenance préventive
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Déclenchez les ordres d’intervention préventifs à échéance
-                  </p>
-                </div>
-
-                {isManager && (
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPlan(true)}
-                    className="px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Nouveau plan
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {plans.map((plan) => {
-                  const isDue = plan.next_due_date <= '2026-12-01';
-                  return (
-                    <div key={plan.id} className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
-                      <div>
-                        <div className="flex items-center justify-between text-xs text-slate-500">
-                          <span className="font-mono font-semibold text-slate-800">
-                            {plan.equipment_code} · Tous les {plan.frequency_days} jours
-                          </span>
-                          <span className={isDue ? 'text-amber-700 font-semibold' : 'text-slate-600'}>
-                            Échéance : {formatDateFr(plan.next_due_date)}
-                          </span>
-                        </div>
-                        <h3 className="mt-1.5 font-display text-base font-semibold text-slate-900">
-                          {plan.title}
-                        </h3>
-                        <div className="mt-1 text-xs text-slate-500">
-                          {plan.equipment_name} · Technicien : {plan.technician_name || 'À affecter'}
-                        </div>
-
-                        {plan.checklist.length > 0 && (
-                          <ul className="mt-3 space-y-1 text-xs text-slate-600 border-t border-slate-100 pt-3">
-                            {plan.checklist.map((step, i) => (
-                              <li key={i}>· {step}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-
-                      <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                        <span className="text-slate-500">
-                          Dernière exécution : {formatDateFr(plan.last_executed_date)}
-                        </span>
-                        {isManager && (
-                          <button
-                            type="button"
-                            onClick={() => void handleTriggerPlan(plan.id)}
-                            className="px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer"
-                          >
-                            Générer OT
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
+            <PlanningPanel
+              plans={plans}
+              equipments={equipments}
+              users={users}
+              isManager={isManager}
+              onNewPlan={() => setShowNewPlan(true)}
+              onTriggerPlan={handleTriggerPlan}
+              onRefresh={onRefresh}
+            />
           )}
 
           {/* 6. REPORTS */}
           {section === 'reports' && stats && (
-            <section className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="font-display text-base font-semibold text-slate-900">
-                    Rapports & indicateurs de performance
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Synthèse analytique calculée en temps réel depuis la base SQLite
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleExportCsv}
-                  className="px-3.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg flex items-center gap-2 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Exporter CSV
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <div className="text-xs text-slate-500">Ratio Préventif / Total</div>
-                  <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-                    {stats.kpis.preventiveShare}%
-                  </div>
-                  <div className="mt-3 h-2 w-full bg-slate-100 rounded-full overflow-hidden">
-                    <div className="h-full bg-blue-700" style={{ width: `${stats.kpis.preventiveShare}%` }} />
-                  </div>
-                </div>
-
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <div className="text-xs text-slate-500">Temps moyen de réparation (MTTR)</div>
-                  <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-                    {formatMinutes(stats.kpis.mttrMinutes)}
-                  </div>
-                  <div className="mt-1 text-xs text-slate-500">
-                    Basé sur {stats.kpis.completedThisMonth} intervention(s) clôturée(s)
-                  </div>
-                </div>
-
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <div className="text-xs text-slate-500">Valeur totale du magasin</div>
-                  <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-                    {formatCurrency(stats.kpis.totalStockValue)}
-                  </div>
-                  <div className="mt-1 text-xs text-slate-500">
-                    {parts.length} références suivies en stock
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200">
-                  <h3 className="font-display text-sm font-semibold text-slate-900">
-                    Charge et performance par technicien
-                  </h3>
-                </div>
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-xs font-medium text-slate-500 bg-slate-50/70">
-                      <th className="py-3 px-4">Technicien</th>
-                      <th className="py-3 px-4 text-right">OT actifs</th>
-                      <th className="py-3 px-4 text-right">OT clôturés</th>
-                      <th className="py-3 px-4 text-right">Durée moyenne</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
-                    {stats.technicianWorkload.map((tw) => (
-                      <tr key={tw.name}>
-                        <td className="py-3 px-4 font-medium text-slate-900">{tw.name}</td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums">{tw.active}</td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums">{tw.completed}</td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums">
-                          {formatMinutes(tw.avgMinutes)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+            <ReportsPanel
+              stats={stats}
+              interventions={interventions}
+              parts={parts}
+              users={users}
+              onRefresh={onRefresh}
+              requestedTab={requestedReportTab}
+              requestedInterventionId={requestedReportIntId}
+              onConsumeRequest={() => {
+                setRequestedReportTab(null);
+                setRequestedReportIntId(null);
+              }}
+            />
           )}
 
           {/* 7. TEAM & ACCESS */}
@@ -1085,17 +949,39 @@ export function DesktopWorkspace({
                   </h2>
                 </div>
                 <div className="divide-y divide-slate-100">
-                  {users.map((u) => (
-                    <div key={u.id} className="px-5 py-3.5 flex items-center justify-between gap-4">
-                      <div>
-                        <div className="text-sm font-semibold text-slate-900">{u.name}</div>
-                        <div className="text-xs text-slate-500">
-                          {ROLE_LABELS[u.role]} · {u.specialty}
+                  {users.map((u) => {
+                    const canEditUser = isManager && (u.role !== 'admin' || user.role === 'admin');
+                    return (
+                      <div key={u.id} className="px-5 py-3.5 flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                            <span className="truncate">{u.name}</span>
+                            {u.id === user.id && (
+                              <span className="text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
+                                Vous
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            {ROLE_LABELS[u.role]} · {u.specialty}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <div className="font-mono text-xs text-slate-500 hidden sm:block">{u.email}</div>
+                          {canEditUser && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingUser(u)}
+                              className="h-8 px-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-md inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              Modifier
+                            </button>
+                          )}
                         </div>
                       </div>
-                      <div className="font-mono text-xs text-slate-500">{u.email}</div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1201,6 +1087,14 @@ export function DesktopWorkspace({
           onSaved={onRefresh}
         />
       )}
+      {showNewLevel1 && (
+        <NewLevel1InterventionModal
+          equipments={equipments}
+          users={users}
+          onClose={() => setShowNewLevel1(false)}
+          onSaved={onRefresh}
+        />
+      )}
       {showNewEq && (
         <NewEquipmentModal
           existingCategories={equipments.map((e) => e.category)}
@@ -1217,8 +1111,40 @@ export function DesktopWorkspace({
           onSaved={onRefresh}
         />
       )}
-      {selectedInt && <InterventionDetailModal intervention={selectedInt} onClose={() => setSelectedInt(null)} />}
+      {selectedInt && (
+        <InterventionDetailModal
+          intervention={selectedInt}
+          onClose={() => setSelectedInt(null)}
+          onOpenPreventiveN1={(intId) => {
+            setSelectedInt(null);
+            setRequestedReportTab('pv_preventive_n1');
+            setRequestedReportIntId(intId);
+            setSection('reports');
+          }}
+          onOpenPreventiveN2={(intId) => {
+            setSelectedInt(null);
+            setRequestedReportTab('pv_preventive_n2');
+            setRequestedReportIntId(intId);
+            setSection('reports');
+          }}
+          onOpenCorrectivePv={(intId) => {
+            setSelectedInt(null);
+            setRequestedReportTab('pv_corrective');
+            setRequestedReportIntId(intId);
+            setSection('reports');
+          }}
+        />
+      )}
       {barcodeEq && <BarcodeLabelModal equipment={barcodeEq} onClose={() => setBarcodeEq(null)} />}
+      {editingUser && (
+        <EditUserModal
+          targetUser={editingUser}
+          currentUser={user}
+          onClose={() => setEditingUser(null)}
+          onSaved={onRefresh}
+          onCurrentUserUpdated={onCurrentUserUpdated}
+        />
+      )}
     </div>
   );
 }

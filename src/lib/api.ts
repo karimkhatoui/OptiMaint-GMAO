@@ -1,10 +1,16 @@
 import type {
+  CorrectivePvData,
   Equipment,
   GmaoStats,
   Intervention,
+  InterventionStatus,
   MaintenancePlan,
+  PlanningTemplate,
+  PreventiveN1Data,
+  PreventiveN2Data,
   SparePart,
   User,
+  UserRole,
 } from '../types/gmao.ts';
 
 // Keep JWT token strictly in JS memory (never localStorage or sessionStorage)
@@ -75,6 +81,26 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  updateUser: (
+    id: number,
+    payload: {
+      name?: string;
+      email?: string;
+      role?: UserRole;
+      specialty?: string;
+      password?: string;
+    }
+  ) =>
+    apiFetch<{ user: User }>(`/api/users/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteUser: (id: number) =>
+    apiFetch<{ ok: boolean }>(`/api/users/${id}`, {
+      method: 'DELETE',
+    }),
+
   getEquipments: (params?: { q?: string; status?: string }) => {
     const qs = new URLSearchParams();
     if (params?.q) qs.set('q', params.q);
@@ -116,11 +142,18 @@ export const api = {
   createIntervention: (payload: {
     equipment_id: number;
     technician_id: number | null;
+    site_name?: string;
     title: string;
     description: string;
     type: string;
     priority: string;
+    status?: InterventionStatus;
     scheduled_date: string;
+    started_at?: string | null;
+    completed_at?: string | null;
+    corrective_pv?: Partial<CorrectivePvData>;
+    preventive_n1?: PreventiveN1Data;
+    preventive_n2?: Partial<PreventiveN2Data>;
   }) =>
     apiFetch<{ intervention: Intervention }>('/api/interventions', {
       method: 'POST',
@@ -136,6 +169,9 @@ export const api = {
       duration_minutes?: number;
       proof_photos?: string[];
       add_part?: { part_id: number; quantity: number };
+      corrective_pv?: CorrectivePvData;
+      preventive_n1?: PreventiveN1Data;
+      preventive_n2?: PreventiveN2Data;
     }
   ) =>
     apiFetch<{ intervention: Intervention }>(`/api/interventions/${id}`, {
@@ -179,9 +215,59 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  importPlanning: (
+    rows: Array<{
+      equipment_code: string;
+      title: string;
+      frequency_days: number;
+      next_due_date: string;
+      technician_name?: string;
+      checklist?: string[];
+    }>
+  ) =>
+    apiFetch<{ importedCount: number; skipped: Array<{ row: number; reason: string }> }>('/api/planning/import', {
+      method: 'POST',
+      body: JSON.stringify({ rows }),
+    }),
+
   triggerPlan: (id: number) =>
     apiFetch<{ interventionId: number }>(`/api/planning/${id}/trigger`, {
       method: 'POST',
+    }),
+
+  getPlanningTemplates: () => apiFetch<{ templates: PlanningTemplate[] }>('/api/planning/templates'),
+
+  uploadPlanningTemplate: (payload: {
+    name: string;
+    level: string;
+    filename: string;
+    base64Data: string;
+    rowCount: number;
+    columns: string[];
+  }) =>
+    apiFetch<{ template: PlanningTemplate }>('/api/planning/templates', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  downloadPlanningTemplate: async (id: string): Promise<ArrayBuffer> => {
+    const headers = new Headers();
+    if (authToken) {
+      headers.set('Authorization', `Bearer ${authToken}`);
+    }
+    const res = await fetch(`/api/planning/templates/${encodeURIComponent(id)}/download`, {
+      headers,
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error((errData as { error?: string }).error || 'Téléchargement impossible');
+    }
+    return res.arrayBuffer();
+  },
+
+  deletePlanningTemplate: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/planning/templates/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     }),
 
   getStats: () => apiFetch<GmaoStats>('/api/reports/stats'),

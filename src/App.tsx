@@ -98,7 +98,7 @@ export default function App() {
   if (bootLoading) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="text-sm font-medium text-slate-600">Chargement d’OptiMaint GMAO...</div>
+        <div className="text-sm font-medium text-slate-600">Chargement de Maintenance OCP GANTOUR...</div>
       </div>
     );
   }
@@ -162,6 +162,7 @@ export default function App() {
       plans={plans}
       stats={stats}
       onRefresh={refreshData}
+      onCurrentUserUpdated={(updatedUser) => setUser(updatedUser)}
       onSwitchToMobile={() => setViewMode('mobile')}
       onLogout={handleLogout}
     />

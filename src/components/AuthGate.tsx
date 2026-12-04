@@ -1,4 +1,4 @@
-import { KeyRound, ShieldCheck, Wrench } from 'lucide-react';
+import { KeyRound, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { api, setAuthToken } from '../lib/api.ts';
 import type { User } from '../types/gmao.ts';
@@ -49,36 +49,25 @@ export function AuthGate({ initialized, onAuthenticated }: AuthGateProps) {
         {/* Left industrial overview column */}
         <div className="lg:col-span-5 bg-slate-900 text-slate-100 p-8 flex flex-col justify-between">
           <div>
-            <div className="flex items-center gap-2.5 text-white">
-              <div className="w-9 h-9 rounded-lg bg-blue-700 flex items-center justify-center">
-                <Wrench className="w-5 h-5 text-white" strokeWidth={1.75} />
+            <div className="flex items-center gap-3 text-white">
+              <div className="w-10 h-10 rounded-lg bg-white p-1 flex items-center justify-center shrink-0">
+                <img
+                  src="/assets/logo_ocp_gantour.svg"
+                  alt="Logo OCP"
+                  className="w-full h-full object-contain"
+                />
               </div>
-              <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap">
-                OptiMaint GMAO
+              <span className="font-display text-base font-bold tracking-tight">
+                Maintenance OCP GANTOUR
               </span>
             </div>
 
             <h1 className="mt-8 font-display text-2xl font-semibold text-white leading-snug text-balance">
-              Pilotage maintenance & terminaux terrain unifiés
+              Pilotage maintenance GANTOUR
             </h1>
             <p className="mt-3 text-sm text-slate-300 leading-relaxed">
               Supervision complète depuis les postes de travail distants et exécution rapide sur terminaux mobiles techniciens.
             </p>
-          </div>
-
-          <div className="mt-10 pt-6 border-t border-slate-800 space-y-3 text-xs text-slate-300">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-400">Base de données</span>
-              <span className="font-mono text-slate-200">SQLite · 5 tables</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-slate-400">Authentification</span>
-              <span className="font-mono text-slate-200">JWT Bearer</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-slate-400">Postes supportés</span>
-              <span className="text-slate-200">Station Bureau & Mobile</span>
-            </div>
           </div>
         </div>
 

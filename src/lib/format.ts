@@ -107,3 +107,55 @@ export function formatDateFr(dateStr: string | null | undefined): string {
   if (parts.length !== 3) return dateStr;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
+
+export function toIsoDateInput(val: string | null | undefined): string {
+  if (!val) return '';
+  const trimmed = val.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return trimmed.slice(0, 10);
+  const frMatch = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(trimmed);
+  if (frMatch) return `${frMatch[3]}-${frMatch[2]}-${frMatch[1]}`;
+  return '';
+}
+
+export function fromIsoDateInput(iso: string): string {
+  if (!iso) return '';
+  return formatDateFr(iso);
+}
+
+export function formatDateTimeFr(dateStr: string | null | undefined): string {
+  if (!dateStr) return '—';
+  const datePart = formatDateFr(dateStr);
+  if (dateStr.length > 10) {
+    const timePart = dateStr.slice(11, 16);
+    if (/^\d{2}:\d{2}$/.test(timePart)) {
+      return `${datePart} · ${timePart}`;
+    }
+  }
+  return datePart;
+}
+
+export const SITE_OPTIONS = [
+  { code: 'C10', label: 'RECETTE 6' },
+  { code: 'H28', label: 'BHIRA' },
+  { code: 'M11', label: 'MZINDA' },
+  { code: 'Y13', label: 'ACX + MAGASIN' },
+  { code: 'Y14', label: 'SKILLS + ECONOMAT + CERCLE + LOCAL OCY' },
+  { code: 'Y15', label: 'BLOC ADMINISTRATIF' },
+  { code: 'Y16', label: 'FOYER + CLUB' },
+  { code: 'Y17', label: "CHÂTEAU D'EAU VILLE" },
+  { code: 'Y18', label: 'RECETTE 1' },
+  { code: 'Y19', label: 'POSTE ELECTRIQUE RECETTE 3' },
+  { code: 'Y20', label: 'POSTE ELECTRIQUE RECETTE 9' },
+  { code: 'Y21', label: 'POSTE CULTURE' },
+  { code: 'Y22', label: 'CALCINATION' },
+  { code: 'Y23', label: 'LAVERIE + SECHAGE + DECHARGEMENT' },
+  { code: 'Y24', label: 'CONVOYER CALCINATION' },
+  { code: 'Y25', label: 'STADE DAKHLA' },
+  { code: 'Y26', label: 'STEP' },
+  { code: 'Y27', label: 'CHÂTEAU POINT HAUT' },
+] as const;
+
+export function formatSiteLabel(site: { code: string; label: string }): string {
+  return `${site.code} - ${site.label}`;
+}
+

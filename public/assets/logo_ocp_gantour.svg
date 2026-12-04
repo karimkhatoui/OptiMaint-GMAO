@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 208" fill="none">
+  <defs>
+    <linearGradient id="ocpDark" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#84C225" />
+      <stop offset="55%" stop-color="#198A32" />
+      <stop offset="100%" stop-color="#006E2E" />
+    </linearGradient>
+    <linearGradient id="ocpLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#A6CE39" />
+      <stop offset="100%" stop-color="#1C8C34" />
+    </linearGradient>
+    <linearGradient id="ocpText" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#007A33" />
+      <stop offset="50%" stop-color="#229631" />
+      <stop offset="100%" stop-color="#006D2C" />
+    </linearGradient>
+  </defs>
+
+  <!-- 5-pointed faceted OCP star -->
+  <g>
+    <!-- Top arm -->
+    <polygon points="110,27 101,55 110,66" fill="url(#ocpLight)" />
+    <polygon points="110,27 119,55 110,66" fill="#007A33" />
+    <!-- Top-right arm -->
+    <polygon points="154,59 124,59 116,71" fill="#007A33" />
+    <polygon points="154,59 131,77 116,71" fill="url(#ocpLight)" />
+    <!-- Bottom-right arm -->
+    <polygon points="137,111 128,83 114,80" fill="#007A33" />
+    <polygon points="137,111 114,94 114,80" fill="url(#ocpLight)" />
+    <!-- Bottom-left arm -->
+    <polygon points="83,111 106,94 106,80" fill="#007A33" />
+    <polygon points="83,111 92,83 106,80" fill="url(#ocpLight)" />
+    <!-- Top-left arm -->
+    <polygon points="66,59 89,77 104,71" fill="#007A33" />
+    <polygon points="66,59 96,59 104,71" fill="url(#ocpLight)" />
+  </g>
+
+  <!-- Left wheat wreath -->
+  <g fill="url(#ocpDark)">
+    <path d="M104 137 C68 131 40 107 34 74 C44 96 68 119 105 133 C106 135 106 137 104 137 Z" />
+    <path d="M47 104 C33 88 29 67 36 48 C41 67 48 84 62 98 C56 102 51 105 47 104 Z" />
+    <path d="M40 77 C34 61 38 43 52 29 C50 45 52 61 60 75 C52 77 45 78 40 77 Z" />
+    <path d="M48 52 C51 35 64 21 84 14 C73 25 66 38 64 52 C57 53 51 53 48 52 Z" />
+    <path d="M65 34 C68 25 77 19 88 18 C83 25 76 31 65 34 Z" />
+    <path d="M55 41 C63 23 78 13 96 9" stroke="url(#ocpLight)" stroke-width="2.2" stroke-linecap="round" fill="none" />
+    <path d="M62 34 C72 22 83 17 95 14" stroke="url(#ocpLight)" stroke-width="1.8" stroke-linecap="round" fill="none" />
+    <path d="M68 29 C77 23 86 21 95 20" stroke="url(#ocpLight)" stroke-width="1.6" stroke-linecap="round" fill="none" />
+  </g>
+
+  <!-- Right wheat wreath (mirrored) -->
+  <g transform="translate(220,0) scale(-1,1)" fill="url(#ocpDark)">
+    <path d="M104 137 C68 131 40 107 34 74 C44 96 68 119 105 133 C106 135 106 137 104 137 Z" />
+    <path d="M47 104 C33 88 29 67 36 48 C41 67 48 84 62 98 C56 102 51 105 47 104 Z" />
+    <path d="M40 77 C34 61 38 43 52 29 C50 45 52 61 60 75 C52 77 45 78 40 77 Z" />
+    <path d="M48 52 C51 35 64 21 84 14 C73 25 66 38 64 52 C57 53 51 53 48 52 Z" />
+    <path d="M65 34 C68 25 77 19 88 18 C83 25 76 31 65 34 Z" />
+    <path d="M55 41 C63 23 78 13 96 9" stroke="url(#ocpLight)" stroke-width="2.2" stroke-linecap="round" fill="none" />
+    <path d="M62 34 C72 22 83 17 95 14" stroke="url(#ocpLight)" stroke-width="1.8" stroke-linecap="round" fill="none" />
+    <path d="M68 29 C77 23 86 21 95 20" stroke="url(#ocpLight)" stroke-width="1.6" stroke-linecap="round" fill="none" />
+  </g>
+
+  <!-- Bold OCP wordmark -->
+  <g fill="url(#ocpText)">
+    <!-- O -->
+    <path
+      fill-rule="evenodd"
+      d="M52 154 C69 154 81 163 81 176 C81 189 69 198 52 198 C35 198 23 189 23 176 C23 163 35 154 52 154 Z M52 163.5 C43 163.5 38 168.5 38 176 C38 183.5 43 188.5 52 188.5 C61 188.5 66 183.5 66 176 C66 168.5 61 163.5 52 163.5 Z"
+    />
+    <!-- C -->
+    <path d="M137 161.5 L131 169 C126.5 165.5 121.5 163.8 115.5 163.8 C106 163.8 100.5 168.7 100.5 176 C100.5 183.3 106 188.2 115.5 188.2 C121.5 188.2 126.8 186.5 131.5 182.8 L137.5 190.5 C131.8 195.5 124 198 114.5 198 C97.5 198 85.5 189 85.5 176 C85.5 163 97.5 154 114.5 154 C123.5 154 131.5 156.6 137 161.5 Z" />
+    <!-- P -->
+    <path d="M147 155 L171 155 C185 155 194 161.2 194 170.5 C194 179.8 185 186 171 186 L163 186 L167 177 L170.5 177 C176.5 177 180 174.5 180 170.5 C180 166.5 176.5 164 170.5 164 L161 164 L161 197 L147 197 Z" />
+  </g>
+</svg>

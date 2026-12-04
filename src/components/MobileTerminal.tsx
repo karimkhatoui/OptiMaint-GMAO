@@ -11,7 +11,6 @@ import {
   QrCode,
   Search,
   User as UserIcon,
-  Wrench,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -334,11 +333,13 @@ export function MobileTerminal({
       {/* Compact Sticky Top Bar (52px, <= 15% cap combined with bottom bar on mobile) */}
       <header className="sticky top-0 z-30 h-[52px] bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 lg:px-8 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-blue-700 flex items-center justify-center shrink-0">
-            <Wrench className="w-4 h-4 text-white" strokeWidth={1.75} />
-          </div>
-          <span className="font-display text-base font-bold text-slate-900 truncate">
-            OptiMaint Terrain
+          <img
+            src="/assets/logo_ocp_gantour.svg"
+            alt="Logo OCP"
+            className="w-8 h-8 object-contain shrink-0"
+          />
+          <span className="font-display text-sm font-bold text-slate-900 truncate">
+            Maintenance OCP GANTOUR
           </span>
         </div>
 

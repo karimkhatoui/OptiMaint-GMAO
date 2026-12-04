@@ -42,15 +42,106 @@ export interface PartUsage {
   quantity: number;
 }
 
+export interface CorrectivePvDocuments {
+  autorisation_travail: boolean;
+  fi: boolean;
+  pth: boolean;
+  fpr: boolean;
+  analyse_risques_hauteur: boolean;
+  fiche_recul_hauteur: boolean;
+}
+
+export interface CorrectivePvData {
+  ticket_number: string;
+  site: string;
+  requester: string;
+  request_date: string;
+  request_time: string;
+  responsible: string;
+  intervention_date: string;
+  intervention_time: string;
+  intervention_category: 'videosurveillance' | 'access_control' | 'other' | '';
+  intervention_category_other: string;
+  equipment_denomination: string;
+  equipment_serial: string;
+  equipment_brand_model: string;
+  malfunction_nature: string;
+  safety_instructions: string;
+  documents: CorrectivePvDocuments;
+  state_on_arrival: string;
+  failure_cause_type: 'voluntary_damage' | 'other' | '';
+  failure_cause_detail: string;
+  maintenance_chronology: string;
+  verification_results: string;
+  could_be_anticipated: 'yes' | 'no' | '';
+  state_after_intervention: string;
+  observations: string;
+  gti: string;
+  gtr: string;
+  end_date: string;
+  end_time: string;
+  visa_edet: string;
+  visa_ocp: string;
+}
+
+export interface PreventiveN1Data {
+  unit_code: string;
+  ticket_number: string;
+  location: string;
+  technician_name: string;
+  intervention_date: string;
+  arrival_time: string;
+  end_time: string;
+  equipments_list: string[];
+  malfunction_nature: string;
+  state_on_arrival: string;
+  actions_chronology: string;
+  inspection_results: string;
+  corrective_work_needed: string;
+  state_after_intervention: string;
+  returned_to_contractor: string;
+  observations: string;
+  visa_ocp: string;
+}
+
+export interface PreventiveN2PartRow {
+  quantity: string;
+  designation: string;
+  manufacturer: string;
+  ref_sn: string;
+  remark: string;
+}
+
+export interface PreventiveN2Data {
+  equipment_group?: 'videosurveillance' | 'access_control';
+  ticket_number: string;
+  site: string;
+  site_extra: string;
+  intervention_date: string;
+  start_time: string;
+  end_time: string;
+  nature_header: string;
+  nature_items: string[];
+  safety_instructions: string[];
+  parts_rows: PreventiveN2PartRow[];
+  results: string;
+  visa_ocp: string;
+  visa_edet: string;
+}
+
 export interface Intervention {
   id: number;
   reference: string;
   equipment_id: number;
+  site_name?: string;
   equipment_code?: string;
   equipment_name?: string;
   equipment_location?: string;
   equipment_barcode?: string;
   equipment_image?: string | null;
+  equipment_serial?: string;
+  equipment_manufacturer?: string;
+  equipment_model?: string;
   technician_id: number | null;
   technician_name?: string | null;
   title: string;
@@ -65,6 +156,9 @@ export interface Intervention {
   report_notes: string;
   proof_photos: string[];
   parts_used: PartUsage[];
+  corrective_pv?: CorrectivePvData | null;
+  preventive_n1?: PreventiveN1Data | null;
+  preventive_n2?: PreventiveN2Data | null;
   created_at: string;
 }
 
@@ -95,6 +189,16 @@ export interface MaintenancePlan {
   last_executed_date: string | null;
   checklist: string[];
   active: boolean;
+  created_at: string;
+}
+
+export interface PlanningTemplate {
+  id: string;
+  name: string;
+  level: string;
+  filename: string;
+  row_count: number;
+  columns: string[];
   created_at: string;
 }
 
