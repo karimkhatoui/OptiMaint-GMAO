@@ -788,7 +788,7 @@ export function MobileTerminal({
                   type="text"
                   value={barcodeInput}
                   onChange={(e) => setBarcodeInput(e.target.value)}
-                  placeholder="Code-barres ou code (ex. 3760012450018)"
+                  placeholder="Code-barres ou code (ex. 3760020000001)"
                   className="flex-1 h-12 px-3.5 text-sm font-mono bg-white border border-slate-300 rounded-xl"
                 />
                 <button

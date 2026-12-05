@@ -3,6 +3,8 @@ import { jsPDF } from 'jspdf';
 
 interface ExportPdfOptions {
   fitSinglePage?: boolean;
+  orientation?: 'portrait' | 'landscape';
+  captureWidth?: number;
 }
 
 function sanitizePdfFilename(filename: string): string {
@@ -50,28 +52,30 @@ export async function exportElementToPdf(
   filename: string,
   options: ExportPdfOptions = {}
 ): Promise<void> {
-  const { fitSinglePage = true } = options;
+  const { fitSinglePage = true, orientation = 'portrait', captureWidth: customCaptureWidth } = options;
 
   await waitForImages(element);
 
-  const captureWidth = fitSinglePage ? Math.max(element.offsetWidth, 884) : element.offsetWidth;
+  const minWidth = customCaptureWidth ?? (fitSinglePage ? 884 : 0);
+  const captureWidth = minWidth > 0 ? Math.max(element.offsetWidth, minWidth) : element.offsetWidth;
   const dataUrl = await toPng(element, {
     pixelRatio: 2,
     backgroundColor: '#ffffff',
     cacheBust: true,
     skipFonts: true,
     width: captureWidth,
-    style: fitSinglePage
-      ? {
-          width: `${captureWidth}px`,
-          maxWidth: `${captureWidth}px`,
-        }
-      : undefined,
+    style:
+      minWidth > 0
+        ? {
+            width: `${captureWidth}px`,
+            maxWidth: `${captureWidth}px`,
+          }
+        : undefined,
   });
 
   const img = await loadImage(dataUrl);
   const pdf = new jsPDF({
-    orientation: 'portrait',
+    orientation,
     unit: 'mm',
     format: 'a4',
     compress: true,
@@ -111,6 +115,64 @@ export async function exportElementToPdf(
       pdf.rect(0, pageHeight - margin, pageWidth, margin, 'F');
       heightLeft -= maxH;
     }
+  }
+
+  pdf.save(sanitizePdfFilename(filename));
+}
+
+export async function exportElementsToPdf(
+  elements: HTMLElement[],
+  filename: string,
+  options: ExportPdfOptions = {}
+): Promise<void> {
+  if (elements.length === 0) return;
+  if (elements.length === 1) {
+    return exportElementToPdf(elements[0], filename, options);
+  }
+
+  const { orientation = 'landscape', captureWidth: customCaptureWidth } = options;
+  const pdf = new jsPDF({
+    orientation,
+    unit: 'mm',
+    format: 'a4',
+    compress: true,
+  });
+
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const margin = 8;
+  const maxW = pageWidth - margin * 2;
+  const maxH = pageHeight - margin * 2;
+
+  for (let idx = 0; idx < elements.length; idx += 1) {
+    const element = elements[idx];
+    await waitForImages(element);
+
+    const minWidth = customCaptureWidth ?? 1680;
+    const captureWidth = minWidth > 0 ? Math.max(element.offsetWidth, minWidth) : element.offsetWidth;
+    const dataUrl = await toPng(element, {
+      pixelRatio: 2,
+      backgroundColor: '#ffffff',
+      cacheBust: true,
+      skipFonts: true,
+      width: captureWidth,
+      style:
+        minWidth > 0
+          ? {
+              width: `${captureWidth}px`,
+              maxWidth: `${captureWidth}px`,
+            }
+          : undefined,
+    });
+
+    const img = await loadImage(dataUrl);
+    if (idx > 0) pdf.addPage();
+    const ratio = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
+    const drawW = img.naturalWidth * ratio;
+    const drawH = img.naturalHeight * ratio;
+    const x = (pageWidth - drawW) / 2;
+    const y = margin;
+    pdf.addImage(dataUrl, 'PNG', x, y, drawW, drawH, undefined, 'FAST');
   }
 
   pdf.save(sanitizePdfFilename(filename));

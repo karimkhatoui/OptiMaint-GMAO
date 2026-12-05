@@ -93,8 +93,49 @@ export function ReportsPanel({
     }
   }, [requestedTab, requestedInterventionId, onConsumeRequest]);
 
+  const isPreventiveN1 = (item: Intervention): boolean =>
+    Boolean(item.preventive_n1) ||
+    (item.type === 'preventive' &&
+      (item.title.toLowerCase().includes('1er niveau') ||
+        (item.equipment_code ?? '').startsWith('EQ-N1-')));
+
+  const isPreventiveN2 = (item: Intervention): boolean =>
+    Boolean(item.preventive_n2) || (item.type === 'preventive' && !isPreventiveN1(item));
+
+  const isCorrectiveN2 = (item: Intervention): boolean =>
+    item.type === 'corrective' || Boolean(item.corrective_pv);
+
+  const activeTabMode =
+    reportTab === 'pv_preventive_n1'
+      ? 'pv_preventive_n1'
+      : reportTab === 'pv_preventive_n2'
+        ? 'pv_preventive_n2'
+        : reportTab === 'pv_corrective'
+          ? 'pv_corrective'
+          : reportTab === 'by_intervention'
+            ? interventionModel
+            : 'standard';
+
+  const tabInterventions =
+    activeTabMode === 'pv_preventive_n1'
+      ? interventions.filter(isPreventiveN1)
+      : activeTabMode === 'pv_preventive_n2'
+        ? interventions.filter(isPreventiveN2)
+        : activeTabMode === 'pv_corrective' || activeTabMode === 'pv_corrective_n2'
+          ? interventions.filter(isCorrectiveN2)
+          : interventions;
+
+  const formatInterventionScope = (item: Intervention): string => {
+    if (item.type === 'preventive' && item.preventive_n2?.equipment_group) {
+      return item.preventive_n2.equipment_group === 'access_control'
+        ? 'Contrôle d’accès'
+        : 'Vidéosurveillance';
+    }
+    return item.equipment_code ?? '';
+  };
+
   const activeIntervention =
-    interventions.find((i) => i.id === selectedIntId) ?? interventions[0] ?? null;
+    tabInterventions.find((i) => i.id === selectedIntId) ?? tabInterventions[0] ?? null;
 
   const stockCategories = Array.from(new Set(parts.map((p) => p.category)));
   const reportParts = parts.filter((p) => {
@@ -345,11 +386,15 @@ export function ReportsPanel({
                   onChange={(e) => setSelectedIntId(Number(e.target.value))}
                   className="flex-1 max-w-xl h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg"
                 >
-                  {interventions.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.reference} · {i.equipment_code} · {i.title} ({INTERVENTION_STATUS_META[i.status].label})
-                    </option>
-                  ))}
+                  {tabInterventions.length === 0 ? (
+                    <option value="">Aucune intervention correspondante</option>
+                  ) : (
+                    tabInterventions.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.reference} · {formatInterventionScope(i)} · {i.title} ({INTERVENTION_STATUS_META[i.status].label})
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -621,15 +666,19 @@ export function ReportsPanel({
                 onChange={(e) => setSelectedIntId(Number(e.target.value))}
                 className="flex-1 max-w-xl h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg disabled:opacity-50"
               >
-                {interventions.map((i) => (
-                  <option key={i.id} value={i.id}>
-                    {i.reference} · {i.equipment_code} · {i.title} ({INTERVENTION_TYPE_LABELS[i.type]})
-                  </option>
-                ))}
+                {tabInterventions.length === 0 ? (
+                  <option value="">Aucune intervention préventive 1er niveau</option>
+                ) : (
+                  tabInterventions.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.reference} · {formatInterventionScope(i)} · {i.title}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
             <div className="text-xs text-slate-500">
-              Modèle officiel OCP · SBU Mining (OIG/Y/S) · Préventive 1er Niveau
+              Modèle officiel OCP · SBU Mining (MIG/S/Y) · Préventive 1er Niveau
             </div>
           </div>
 
@@ -658,11 +707,15 @@ export function ReportsPanel({
                 onChange={(e) => setSelectedIntId(Number(e.target.value))}
                 className="flex-1 max-w-xl h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg disabled:opacity-50"
               >
-                {interventions.map((i) => (
-                  <option key={i.id} value={i.id}>
-                    {i.reference} · {i.equipment_code} · {i.title} ({INTERVENTION_TYPE_LABELS[i.type]})
-                  </option>
-                ))}
+                {tabInterventions.length === 0 ? (
+                  <option value="">Aucune intervention préventive 2ème niveau</option>
+                ) : (
+                  tabInterventions.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.reference} · {formatInterventionScope(i)} · {i.title}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
             <div className="text-xs text-slate-500">
@@ -695,11 +748,15 @@ export function ReportsPanel({
                 onChange={(e) => setSelectedIntId(Number(e.target.value))}
                 className="flex-1 max-w-xl h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg disabled:opacity-50"
               >
-                {interventions.map((i) => (
-                  <option key={i.id} value={i.id}>
-                    {i.reference} · {i.equipment_code} · {i.title} ({INTERVENTION_TYPE_LABELS[i.type]})
-                  </option>
-                ))}
+                {tabInterventions.length === 0 ? (
+                  <option value="">Aucune intervention corrective 2ème niveau</option>
+                ) : (
+                  tabInterventions.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.reference} · {formatInterventionScope(i)} · {i.title}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
             <div className="text-xs text-slate-500">

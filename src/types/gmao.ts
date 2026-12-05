@@ -189,6 +189,10 @@ export interface MaintenancePlan {
   last_executed_date: string | null;
   checklist: string[];
   active: boolean;
+  task_code?: string;
+  task_type?: string;
+  periodicity?: string;
+  schedule_slot?: string;
   created_at: string;
 }
 
@@ -200,6 +204,23 @@ export interface PlanningTemplate {
   row_count: number;
   columns: string[];
   created_at: string;
+}
+
+export interface PlanningDayOverride {
+  year: number;
+  week_number: number;
+  day_index: 1 | 2 | 3 | 4 | 5;
+  task_code: string;
+  site_code: string;
+}
+
+export interface PlanningCycleOverride {
+  cycle_key: 'VS_1' | 'CA_1' | 'VS_2' | 'CA_2';
+  day_index: 1 | 2 | 3 | 4 | 5;
+  primary_sites: string;
+  secondary_sites: string;
+  badges_note: string;
+  task_codes: string[];
 }
 
 export interface GmaoStats {

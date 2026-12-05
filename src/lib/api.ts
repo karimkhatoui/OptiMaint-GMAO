@@ -5,6 +5,8 @@ import type {
   Intervention,
   InterventionStatus,
   MaintenancePlan,
+  PlanningCycleOverride,
+  PlanningDayOverride,
   PlanningTemplate,
   PreventiveN1Data,
   PreventiveN2Data,
@@ -215,6 +217,59 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  updatePlan: (
+    id: number,
+    payload: {
+      equipment_id?: number;
+      assigned_technician_id?: number | null;
+      title?: string;
+      frequency_days?: number;
+      next_due_date?: string;
+      checklist?: string[];
+      task_type?: string;
+      periodicity?: string;
+      schedule_slot?: string;
+      active?: boolean;
+    }
+  ) =>
+    apiFetch<{ plan: MaintenancePlan }>(`/api/planning/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  getPlanningCustomizations: () =>
+    apiFetch<{
+      dayOverrides: PlanningDayOverride[];
+      cycleOverrides: PlanningCycleOverride[];
+    }>('/api/planning/customizations'),
+
+  savePlanningDayOverride: (payload: {
+    year: number;
+    week_number: number;
+    day_index: 1 | 2 | 3 | 4 | 5;
+    task_code: string;
+    site_code: string;
+    reset?: boolean;
+  }) =>
+    apiFetch<{ ok: boolean }>('/api/planning/day-override', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  savePlanningCycleOverride: (payload: {
+    cycle_key: 'VS_1' | 'CA_1' | 'VS_2' | 'CA_2';
+    day_index: 1 | 2 | 3 | 4 | 5;
+    primary_sites: string;
+    secondary_sites?: string;
+    badges_note?: string;
+    task_codes?: string[];
+    reset?: boolean;
+  }) =>
+    apiFetch<{ ok: boolean }>('/api/planning/cycle-override', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
   importPlanning: (
     rows: Array<{
       equipment_code: string;
@@ -230,9 +285,32 @@ export const api = {
       body: JSON.stringify({ rows }),
     }),
 
-  triggerPlan: (id: number) =>
+  triggerPlan: (id: number, scheduled_date?: string, site_name?: string) =>
     apiFetch<{ interventionId: number }>(`/api/planning/${id}/trigger`, {
       method: 'POST',
+      body: scheduled_date || site_name ? JSON.stringify({ scheduled_date, site_name }) : undefined,
+    }),
+
+  triggerPlanningWeek: (payload: {
+    plan_ids: number[];
+    scheduled_date: string;
+    week_code: string;
+    site_name?: string;
+  }) =>
+    apiFetch<{ createdCount: number; interventionIds: number[] }>('/api/planning/trigger-week', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  triggerPlanningCategory: (payload: {
+    category: 'CA' | 'VS' | 'VSI';
+    plan_ids: number[];
+    scheduled_date?: string;
+    site_name?: string;
+  }) =>
+    apiFetch<{ interventionId: number; reference: string; planCount: number }>('/api/planning/trigger-category', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   getPlanningTemplates: () => apiFetch<{ templates: PlanningTemplate[] }>('/api/planning/templates'),

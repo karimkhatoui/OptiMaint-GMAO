@@ -25,7 +25,7 @@ const DEFAULT_N1_EQUIPMENTS = [
 
 export function createBlankPreventiveN1Data(): PreventiveN1Data {
   return {
-    unit_code: 'OIG/Y/S',
+    unit_code: 'MIG/S/Y',
     ticket_number: '',
     location: '',
     technician_name: '',
@@ -72,7 +72,7 @@ export function buildPreventiveN1FromIntervention(intervention: Intervention | n
   const primaryItem = [intervention.equipment_code, intervention.equipment_name].filter(Boolean).join(' · ');
 
   return {
-    unit_code: 'OIG/Y/S',
+    unit_code: 'MIG/S/Y',
     ticket_number: intervention.reference,
     location: intervention.site_name || intervention.equipment_location || 'Calcination',
     technician_name: intervention.technician_name || '',
@@ -234,7 +234,7 @@ export function PreventiveN1Sheet({
     ws.getCell('A1').value = 'OCP · SBU Mining';
     ws.getCell('A1').font = { bold: true, size: 13, color: { argb: 'FF15803D' } };
     ws.getCell('A1').alignment = { vertical: 'middle', horizontal: 'left' };
-    ws.getCell('D1').value = form.unit_code || 'OIG/Y/S';
+    ws.getCell('D1').value = form.unit_code || 'MIG/S/Y';
     ws.getCell('D1').font = { bold: true, size: 12 };
     ws.getCell('D1').alignment = { vertical: 'middle', horizontal: 'center' };
     ws.getRow(1).height = 34;
@@ -484,7 +484,7 @@ export function PreventiveN1Sheet({
                 Édition — Rapport d’intervention préventive 1er Niveau
               </h4>
               <p className="text-xs text-slate-500">
-                Adaptez les informations de ronde préventive puis enregistrez pour générer la fiche OCP / OIG/Y/S.
+                Adaptez les informations de ronde préventive puis enregistrez pour générer la fiche OCP / MIG/S/Y.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -510,7 +510,7 @@ export function PreventiveN1Sheet({
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Code service / Unité</label>
+              <label className="block font-medium text-slate-700 mb-1">Code service / Entité</label>
               <input
                 type="text"
                 value={form.unit_code}
@@ -720,7 +720,7 @@ export function PreventiveN1Sheet({
               className="h-[74px] w-auto object-contain -my-2.5"
             />
             <div className="font-display text-sm font-bold tracking-wide text-slate-900">
-              {form.unit_code || 'OIG/Y/S'}
+              {form.unit_code || 'MIG/S/Y'}
             </div>
           </div>
 

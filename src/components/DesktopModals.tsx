@@ -1,5 +1,5 @@
 import { FileCheck2, QrCode, ShieldCheck, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api } from '../lib/api.ts';
 import {
   INTERVENTION_STATUS_META,
@@ -61,19 +61,56 @@ export function NewInterventionModal({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const matchSiteForEquipment = (eq?: Equipment): string => {
-    const loc = (eq?.location ?? '').trim().toLowerCase();
-    if (!loc) return '';
-    const found = SITE_OPTIONS.find(
-      (s) => loc.includes(s.code.toLowerCase()) || loc.includes(s.label.toLowerCase())
+  const findSiteOption = (val: string) => {
+    const trimmed = val.trim().toLowerCase();
+    if (!trimmed) return undefined;
+    return SITE_OPTIONS.find(
+      (s) =>
+        formatSiteLabel(s).toLowerCase() === trimmed ||
+        trimmed.startsWith(`${s.code.toLowerCase()} `) ||
+        trimmed.startsWith(`${s.code.toLowerCase()}-`) ||
+        trimmed === s.code.toLowerCase() ||
+        trimmed.includes(s.label.toLowerCase())
     );
-    return found ? formatSiteLabel(found) : '';
   };
 
-  const [equipmentId, setEquipmentId] = useState<number>(equipments[0]?.id ?? 0);
-  const [equipmentGroup, setEquipmentGroup] = useState<'videosurveillance' | 'access_control'>('videosurveillance');
+  const matchSiteForEquipment = (eq?: Equipment): string => {
+    const loc = (eq?.location ?? '').trim();
+    const found = findSiteOption(loc) ?? (eq?.code ? findSiteOption(eq.code.split('-')[0] ?? '') : undefined);
+    return found ? formatSiteLabel(found) : formatSiteLabel(SITE_OPTIONS[0]);
+  };
+
+  const doesEquipmentMatchSite = (eq: Equipment, targetSite: string): boolean => {
+    const site = findSiteOption(targetSite);
+    if (!site) return true;
+    const loc = (eq.location || '').trim().toUpperCase();
+    const code = (eq.code || '').trim().toUpperCase();
+    const siteCode = site.code.toUpperCase();
+    return (
+      loc.startsWith(`${siteCode} `) ||
+      loc.startsWith(`${siteCode}-`) ||
+      loc === siteCode ||
+      loc.includes(site.label.toUpperCase()) ||
+      code.startsWith(`${siteCode}-`)
+    );
+  };
+
   const [siteName, setSiteName] = useState<string>(() => matchSiteForEquipment(equipments[0]));
-  const [siteTouched, setSiteTouched] = useState(false);
+
+  const siteEquipments = useMemo(() => {
+    const list = siteName.trim()
+      ? equipments.filter((eq) => doesEquipmentMatchSite(eq, siteName))
+      : equipments;
+    return [...list].sort((a, b) => a.code.localeCompare(b.code, 'fr'));
+  }, [equipments, siteName]);
+
+  const [equipmentId, setEquipmentId] = useState<number>(() => {
+    const initialSite = matchSiteForEquipment(equipments[0]);
+    const initialList = equipments.filter((eq) => doesEquipmentMatchSite(eq, initialSite));
+    const sorted = [...initialList].sort((a, b) => a.code.localeCompare(b.code, 'fr'));
+    return sorted[0]?.id ?? equipments[0]?.id ?? 0;
+  });
+  const [equipmentGroup, setEquipmentGroup] = useState<'videosurveillance' | 'access_control'>('videosurveillance');
   const [technicianId, setTechnicianId] = useState<string>('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -111,12 +148,20 @@ export function NewInterventionModal({
     return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
   }
 
+  function handleSiteChange(nextSite: string) {
+    setSiteName(nextSite);
+    const nextList = nextSite.trim()
+      ? equipments
+          .filter((eq) => doesEquipmentMatchSite(eq, nextSite))
+          .sort((a, b) => a.code.localeCompare(b.code, 'fr'))
+      : [...equipments].sort((a, b) => a.code.localeCompare(b.code, 'fr'));
+    if (!nextList.some((eq) => eq.id === equipmentId)) {
+      setEquipmentId(nextList[0]?.id ?? 0);
+    }
+  }
+
   function handleEquipmentChange(nextId: number) {
     setEquipmentId(nextId);
-    if (!siteTouched) {
-      const nextEq = equipments.find((eq) => eq.id === nextId);
-      setSiteName(matchSiteForEquipment(nextEq));
-    }
   }
 
   function resolveEquipmentIdForGroup(group: 'videosurveillance' | 'access_control'): number {
@@ -124,11 +169,12 @@ export function NewInterventionModal({
       group === 'access_control'
         ? ['badge', 'utl', 'accès', 'acces', 'interphone', 'tambour', 'portail', 'barrière', 'barriere']
         : ['cam', 'nvr', 'dss', 'genetec', 'hik', 'acic', 'vidéo', 'video', 'mur'];
-    const matched = equipments.find((eq) => {
+    const pool = siteEquipments.length > 0 ? siteEquipments : equipments;
+    const matched = pool.find((eq) => {
       const hay = `${eq.name} ${eq.category}`.toLowerCase();
       return keywords.some((kw) => hay.includes(kw));
     });
-    return matched?.id ?? equipments[0]?.id ?? 0;
+    return matched?.id ?? pool[0]?.id ?? equipments[0]?.id ?? 0;
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -225,6 +271,26 @@ export function NewInterventionModal({
   return (
     <ModalShell title="Nouvel ordre d’intervention" onClose={onClose}>
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">Nom du Site</label>
+          <select
+            required
+            value={siteName}
+            onChange={(e) => handleSiteChange(e.target.value)}
+            className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg"
+          >
+            <option value="">Sélectionner un site...</option>
+            {SITE_OPTIONS.map((site) => {
+              const val = formatSiteLabel(site);
+              return (
+                <option key={site.code} value={val}>
+                  {site.code} — {site.label}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+
         {type === 'preventive' ? (
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">Groupe d’équipements</label>
@@ -240,44 +306,28 @@ export function NewInterventionModal({
           </div>
         ) : (
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Équipement concerné</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Équipement concerné ({siteEquipments.length})
+            </label>
             <select
               required
-              value={equipmentId}
+              value={equipmentId || ''}
               onChange={(e) => handleEquipmentChange(Number(e.target.value))}
               className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg"
             >
-              {equipments.map((eq) => (
-                <option key={eq.id} value={eq.id}>
-                  {eq.name}
-                </option>
-              ))}
+              {siteEquipments.length === 0 ? (
+                <option value="">Aucun équipement sur ce site</option>
+              ) : (
+                siteEquipments.map((eq) => (
+                  <option key={eq.id} value={eq.id}>
+                    {eq.code} — {eq.name}
+                    {eq.model ? ` (${eq.model})` : ''}
+                  </option>
+                ))
+              )}
             </select>
           </div>
         )}
-
-        <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Nom du Site</label>
-          <select
-            required
-            value={siteName}
-            onChange={(e) => {
-              setSiteTouched(true);
-              setSiteName(e.target.value);
-            }}
-            className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg"
-          >
-            <option value="">Sélectionner un site...</option>
-            {SITE_OPTIONS.map((site) => {
-              const val = formatSiteLabel(site);
-              return (
-                <option key={site.code} value={val}>
-                  {site.code} — {site.label}
-                </option>
-              );
-            })}
-          </select>
-        </div>
 
         <div>
           <label className="block text-xs font-medium text-slate-700 mb-1">Intitulé de l’intervention</label>
@@ -533,10 +583,9 @@ export function NewLevel1InterventionModal({
   onSaved: () => Promise<void>;
 }) {
   const [selectedNames, setSelectedNames] = useState<string[]>([...LEVEL1_EQUIPMENTS]);
-  const [creationMode, setCreationMode] = useState<'grouped' | 'per_equipment'>('grouped');
   const [title, setTitle] = useState('Maintenance préventive 1er niveau · Contrôle périmètre & accès');
   const [location, setLocation] = useState('Y22 - CALCINATION');
-  const [unitCode, setUnitCode] = useState('OIG/Y/S');
+  const [unitCode, setUnitCode] = useState('MIG/S/Y');
   const [ticketNumber, setTicketNumber] = useState('');
   const [technicianId, setTechnicianId] = useState<string>('');
   const [priority, setPriority] = useState<'urgent' | 'high' | 'normal' | 'low'>('normal');
@@ -578,7 +627,7 @@ export function NewLevel1InterventionModal({
     try {
       const selectedAssignee = users.find((u) => String(u.id) === technicianId);
       const basePv: Omit<PreventiveN1Data, 'equipments_list'> = {
-        unit_code: unitCode.trim() || 'OIG/Y/S',
+        unit_code: unitCode.trim() || 'MIG/S/Y',
         ticket_number: ticketNumber.trim(),
         location: location.trim() || 'Calcination',
         technician_name: selectedAssignee?.name ?? '',
@@ -596,47 +645,25 @@ export function NewLevel1InterventionModal({
         visa_ocp: '',
       };
 
-      if (creationMode === 'grouped') {
-        const primaryEqId = findEquipmentIdByName(selectedNames[0]);
-        if (!primaryEqId) {
-          throw new Error('Aucun équipement disponible dans le parc');
-        }
-        await api.createIntervention({
-          equipment_id: primaryEqId,
-          technician_id: technicianId ? Number(technicianId) : null,
-          site_name: location.trim(),
-          title: title.trim(),
-          description: `Ronde préventive 1er niveau (${location.trim() || 'Y22 - CALCINATION'}). Équipements contrôlés : ${selectedNames.join(', ')}.`,
-          type: 'preventive',
-          priority,
-          status,
-          scheduled_date: scheduledDate,
-          preventive_n1: {
-            ...basePv,
-            equipments_list: [...selectedNames],
-          },
-        });
-      } else {
-        for (const eqName of selectedNames) {
-          const eqId = findEquipmentIdByName(eqName);
-          if (!eqId) continue;
-          await api.createIntervention({
-            equipment_id: eqId,
-            technician_id: technicianId ? Number(technicianId) : null,
-            site_name: location.trim(),
-            title: `Préventive 1er niveau · ${eqName}`,
-            description: `Contrôle préventif 1er niveau (${location.trim() || 'Y22 - CALCINATION'}) sur ${eqName} : inspection, vérification et nettoyage.`,
-            type: 'preventive',
-            priority,
-            status,
-            scheduled_date: scheduledDate,
-            preventive_n1: {
-              ...basePv,
-              equipments_list: [eqName],
-            },
-          });
-        }
+      const primaryEqId = findEquipmentIdByName(selectedNames[0]);
+      if (!primaryEqId) {
+        throw new Error('Aucun équipement disponible dans le parc');
       }
+      await api.createIntervention({
+        equipment_id: primaryEqId,
+        technician_id: technicianId ? Number(technicianId) : null,
+        site_name: location.trim(),
+        title: title.trim(),
+        description: `Ronde préventive 1er niveau (${location.trim() || 'Y22 - CALCINATION'}). Équipements contrôlés : ${selectedNames.join(', ')}.`,
+        type: 'preventive',
+        priority,
+        status,
+        scheduled_date: scheduledDate,
+        preventive_n1: {
+          ...basePv,
+          equipments_list: [...selectedNames],
+        },
+      });
 
       await onSaved();
       onClose();
@@ -699,45 +726,15 @@ export function NewLevel1InterventionModal({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Mode de génération</label>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setCreationMode('grouped')}
-              className={`px-3 py-2 text-xs font-medium rounded-lg border text-left cursor-pointer ${
-                creationMode === 'grouped'
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              1 ordre groupé (fiche N1)
-            </button>
-            <button
-              type="button"
-              onClick={() => setCreationMode('per_equipment')}
-              className={`px-3 py-2 text-xs font-medium rounded-lg border text-left cursor-pointer ${
-                creationMode === 'per_equipment'
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              1 ordre par équipement
-            </button>
-          </div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">Intitulé de l’intervention</label>
+          <input
+            type="text"
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg"
+          />
         </div>
-
-        {creationMode === 'grouped' && (
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Intitulé de l’intervention</label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg"
-            />
-          </div>
-        )}
 
         <div className="grid grid-cols-3 gap-2.5">
           <div>
@@ -759,7 +756,7 @@ export function NewLevel1InterventionModal({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Unité</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Entité</label>
             <input
               type="text"
               value={unitCode}
@@ -869,11 +866,7 @@ export function NewLevel1InterventionModal({
             disabled={saving || selectedNames.length === 0}
             className="px-4 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg disabled:opacity-50 cursor-pointer"
           >
-            {saving
-              ? 'Création...'
-              : creationMode === 'grouped'
-                ? 'Créer l’intervention N1'
-                : `Créer ${selectedNames.length} ordre(s) N1`}
+            {saving ? 'Création...' : 'Créer l’intervention N1'}
           </button>
         </div>
       </form>
@@ -893,8 +886,8 @@ export function NewEquipmentModal({
   const [code, setCode] = useState('');
   const [barcode, setBarcode] = useState('');
   const [name, setName] = useState('');
-  const [category, setCategory] = useState('Usinage');
-  const [location, setLocation] = useState('');
+  const [category, setCategory] = useState('Vidéosurveillance');
+  const [location, setLocation] = useState(() => formatSiteLabel(SITE_OPTIONS[0]));
   const [manufacturer, setManufacturer] = useState('');
   const [model, setModel] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
@@ -904,13 +897,13 @@ export function NewEquipmentModal({
 
   const categorySuggestions = Array.from(
     new Set([
-      'Usinage',
-      'Pneumatique',
-      'CVC / Froid',
-      'Robotique',
-      'Électrique',
-      'Hydraulique',
-      'Convoyage',
+      'Vidéosurveillance',
+      'Contrôle d’accès',
+      'Interphonie',
+      'Réseau & Radio',
+      'Serveurs & VM',
+      'Énergie & Coffrets',
+      'Postes & Supervision',
       ...existingCategories.filter((c) => c.trim().length > 0),
     ])
   );
@@ -945,13 +938,13 @@ export function NewEquipmentModal({
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Code interne</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Code interne (Name)</label>
             <input
               type="text"
               required
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="EQ-PRE-07"
+              placeholder="C10-CM-21"
               className="w-full h-10 px-3 text-sm font-mono bg-white border border-slate-300 rounded-lg"
             />
           </div>
@@ -968,13 +961,13 @@ export function NewEquipmentModal({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Désignation</label>
+          <label className="block text-xs font-medium text-slate-700 mb-1">Type / Désignation</label>
           <input
             type="text"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Presse hydraulique 200T"
+            placeholder="Cam Fixe, Switch, UTL, Onduleur..."
             className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg"
           />
         </div>
@@ -1015,15 +1008,22 @@ export function NewEquipmentModal({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Localisation atelier</label>
-          <input
-            type="text"
+          <label className="block text-xs font-medium text-slate-700 mb-1">Site</label>
+          <select
             required
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            placeholder="Atelier B · Travée 4"
             className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg"
-          />
+          >
+            {SITE_OPTIONS.map((site) => {
+              const val = formatSiteLabel(site);
+              return (
+                <option key={site.code} value={val}>
+                  {val}
+                </option>
+              );
+            })}
+          </select>
         </div>
 
         <div className="grid grid-cols-3 gap-2.5">
